@@ -1,0 +1,418 @@
+<script>
+// ============================================================
+//  座組帳 - JavaScript.html
+//  フロントエンド処理
+// ============================================================
+
+// ------------------------------------------------------------
+//  状態
+// ------------------------------------------------------------
+let allKoens   = [];
+let allReplies = [];
+let proposals  = [];
+
+// ------------------------------------------------------------
+//  初期化
+// ------------------------------------------------------------
+window.addEventListener('DOMContentLoaded', function() {
+  // 年セレクト初期化
+  const yearSel = document.getElementById('bulk-year');
+  const now = new Date();
+  for (let y = now.getFullYear(); y <= now.getFullYear() + 2; y++) {
+    const opt = document.createElement('option');
+    opt.value = y; opt.textContent = y + '年';
+    if (y === now.getFullYear()) opt.selected = true;
+    yearSel.appendChild(opt);
+  }
+  // 今月・来月を初期チェック
+  const curMonth = now.getMonth() + 1;
+  const nextMonth = curMonth === 12 ? 1 : curMonth + 1;
+  document.querySelectorAll('#bulk-months input').forEach(cb => {
+    if (parseInt(cb.value) === curMonth || parseInt(cb.value) === nextMonth) {
+      cb.checked = true;
+    }
+  });
+
+  // opt-group クリック処理
+  document.querySelectorAll('.opt-group').forEach(grp => {
+    grp.addEventListener('click', function(e) {
+      const btn = e.target.closest('.opt-btn');
+      if (!btn) return;
+      grp.querySelectorAll('.opt-btn').forEach(b => b.classList.remove('on'));
+      btn.classList.add('on');
+    });
+  });
+
+  // データ読み込み
+  loadAll();
+});
+
+function loadAll() {
+  call('getKoens', {}, function(koens) {
+    allKoens = koens || [];
+    call('getReplies', {}, function(replies) {
+      allReplies = replies || [];
+      renderAdminKoenList();
+      renderGeishuKoenSelect();
+      renderProposeKoenChecks();
+      hideLoading();
+    });
+  });
+}
+
+function hideLoading() {
+  const el = document.getElementById('loading-screen');
+  el.classList.add('hidden');
+  setTimeout(() => el.style.display = 'none', 500);
+}
+
+// ------------------------------------------------------------
+//  GAS 呼び出し
+// ------------------------------------------------------------
+function call(action, params, cb) {
+  google.script.run
+    .withSuccessHandler(cb)
+    .withFailureHandler(function(e) {
+      toast('エラー: ' + e.message);
+      hideLoading();
+    })
+    .dispatch(action, params);
+}
+
+// ------------------------------------------------------------
+//  モード切替
+// ------------------------------------------------------------
+function setMode(mode) {
+  document.getElementById('mode-reply').classList.toggle('hidden', mode !== 'reply');
+  document.getElementById('mode-admin').classList.toggle('hidden', mode !== 'admin');
+  document.getElementById('btn-reply').classList.toggle('active', mode === 'reply');
+  document.getElementById('btn-admin').classList.toggle('active', mode === 'admin');
+}
+
+// ------------------------------------------------------------
+//  管理タブ切替
+// ------------------------------------------------------------
+function switchAdminTab(name) {
+  document.querySelectorAll('.atab').forEach(t => t.classList.add('hidden'));
+  document.querySelectorAll('.a-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('atab-' + name).classList.remove('hidden');
+  const tabs = ['schedule','geishu','propose','bangumi'];
+  document.querySelectorAll('.a-tab')[tabs.indexOf(name)].classList.add('active');
+  if (name === 'geishu')  renderGeishuList();
+  if (name === 'bangumi') renderBangumi();
+}
+
+// ------------------------------------------------------------
+//  日程管理
+// ------------------------------------------------------------
+function bulkAddKoens() {
+  const year = parseInt(document.getElementById('bulk-year').value);
+  const dow  = document.getElementById('bulk-dow').value;
+  const name = document.getElementById('bulk-name').value.trim() || '定例会';
+  const time = document.getElementById('bulk-time').value;
+  const venue= document.getElementById('bulk-venue').value.trim();
+
+  const checked = Array.from(document.querySelectorAll('#bulk-months input:checked'));
+  if (!checked.length) { toast('月を選択してください'); return; }
+
+  const yearMonths = checked.map(cb => ({ year, month: parseInt(cb.value) }));
+
+  toast('登録中…');
+  call('addKoensByDayOfWeek', { yearMonths, dayOfWeek: dow, name, time, venue }, function(res) {
+    if (res.ok) {
+      toast(res.added.length + '件の公演日を登録しました');
+      loadAll();
+    }
+  });
+}
+
+function addSingleKoen() {
+  const date  = document.getElementById('single-date').value;
+  const name  = document.getElementById('single-name').value.trim() || '定例会';
+  const time  = document.getElementById('single-time').value;
+  const venue = document.getElementById('single-venue').value.trim();
+  if (!date) { toast('日付を選択してください'); return; }
+  call('addKoen', { date, name, time, venue }, function(res) {
+    if (res.ok) { toast('公演日を追加しました'); loadAll(); }
+  });
+}
+
+function deleteKoen(id) {
+  if (!confirm('この公演日と関連する回答をすべて削除しますか？')) return;
+  call('deleteKoen', { id }, function(res) {
+    if (res.ok) { toast('削除しました'); loadAll(); }
+  });
+}
+
+function renderAdminKoenList() {
+  const el = document.getElementById('koen-list-admin');
+  if (!allKoens.length) {
+    el.innerHTML = '<div style="font-size:0.8rem;color:var(--ink2);text-align:center;padding:14px">公演日が登録されていません</div>';
+    return;
+  }
+  el.innerHTML = allKoens.map(k => {
+    const d = new Date(k.date + 'T00:00:00');
+    const lbl = (d.getMonth()+1) + '/' + d.getDate() + '(' + k.youbi + ')';
+    const okCnt = allReplies.filter(r => r.koenId===k.id && r.status==='ok').length;
+    const ngCnt = allReplies.filter(r => r.koenId===k.id && r.status==='ng').length;
+    const dtCnt = allReplies.filter(r => r.koenId===k.id && r.status==='delta').length;
+    return `<div class="koen-admin-row">
+      <div>
+        <div class="kar-date">${lbl}　${k.name}</div>
+        <div class="kar-info">${k.time||''}　${k.venue||''}　
+          <span style="color:var(--moss2)">○${okCnt}</span>　
+          <span style="color:var(--gold)">△${dtCnt}</span>　
+          <span style="color:var(--red)">×${ngCnt}</span>
+        </div>
+      </div>
+      <button class="btn btn-red" onclick="deleteKoen('${k.id}')">削除</button>
+    </div>`;
+  }).join('');
+}
+
+// ------------------------------------------------------------
+//  出欠回答
+// ------------------------------------------------------------
+function loadReplies() {
+  const name = document.getElementById('reply-name').value.trim();
+  if (!name) { toast('お名前を入力してください'); return; }
+
+  // 自分のこれまでの回答
+  const myReplies = allReplies.filter(r => r.name === name);
+  document.getElementById('name-hint').textContent =
+    myReplies.length ? `${name} さんの回答が ${myReplies.length} 件あります` : '';
+
+  // 未来の公演のみ表示
+  const today = new Date(); today.setHours(0,0,0,0);
+  const upcomingKoens = allKoens.filter(k => new Date(k.date + 'T00:00:00') >= today);
+
+  if (!upcomingKoens.length) {
+    document.getElementById('reply-koen-list').innerHTML =
+      '<div class="empty-state"><div class="empty-icon">📅</div><p>回答待ちの公演はありません</p></div>';
+    return;
+  }
+
+  const html = upcomingKoens.map(k => {
+    const d = new Date(k.date + 'T00:00:00');
+    const lbl = d.getFullYear() + '年' + (d.getMonth()+1) + '月' + d.getDate() + '日（' + k.youbi + '）';
+    const myR = myReplies.find(r => r.koenId === k.id);
+    const cur = myR ? myR.status : null;
+    const memo = myR ? myR.memo : '';
+
+    return `<div class="koen-reply-item" id="kri-${k.id}">
+      <div class="kri-head">
+        <div class="kri-title">${k.name}</div>
+        <div class="kri-sub">${lbl}${k.time?' '+k.time:''}${k.venue?' 　'+k.venue:''}</div>
+      </div>
+      <div class="kri-body">
+        <div class="reply-btns">
+          <button class="rbtn rbtn-ok ${cur==='ok'?'selected':''}"
+            onclick="selectReply('${k.id}','ok',this)">出　演　○</button>
+          <button class="rbtn rbtn-delta ${cur==='delta'?'selected':''}"
+            onclick="selectReply('${k.id}','delta',this)">検　討　△</button>
+          <button class="rbtn rbtn-ng ${cur==='ng'?'selected':''}"
+            onclick="selectReply('${k.id}','ng',this)">欠　席　×</button>
+        </div>
+        <input class="memo-input" id="memo-${k.id}" placeholder="ひとことメモ（任意）" value="${memo||''}">
+        <div class="reply-saved" id="saved-${k.id}">${cur ? '✓ 回答済み（' + statusLabel(cur) + '）　' + (myR.updated||'') : ''}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  document.getElementById('reply-koen-list').innerHTML = html;
+}
+
+function selectReply(koenId, status, btn) {
+  const name = document.getElementById('reply-name').value.trim();
+  if (!name) { toast('先にお名前を入力してください'); return; }
+
+  // ボタン選択状態を更新
+  const item = document.getElementById('kri-' + koenId);
+  item.querySelectorAll('.rbtn').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+
+  const memo = document.getElementById('memo-' + koenId).value;
+  call('saveReply', { koenId, name, status, memo }, function(res) {
+    if (res.ok) {
+      document.getElementById('saved-' + koenId).textContent =
+        '✓ ' + statusLabel(status) + ' で回答しました';
+      toast(statusLabel(status) + ' で回答しました');
+      // ローカルのallRepliesも更新
+      const idx = allReplies.findIndex(r => r.koenId===koenId && r.name===name);
+      if (idx >= 0) allReplies[idx].status = status;
+      else allReplies.push({ koenId, name, status, memo });
+      renderAdminKoenList();
+    }
+  });
+}
+
+function statusLabel(s) {
+  return s==='ok'?'出演 ○': s==='ng'?'欠席 ×': '検討 △';
+}
+
+// ------------------------------------------------------------
+//  芸種設定
+// ------------------------------------------------------------
+function renderGeishuKoenSelect() {
+  const sel = document.getElementById('geishu-koen-select');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">公演を選択してください</option>';
+  allKoens.forEach(k => {
+    const d = new Date(k.date + 'T00:00:00');
+    const lbl = (d.getMonth()+1) + '/' + d.getDate() + '(' + k.youbi + ') ' + k.name;
+    const opt = document.createElement('option');
+    opt.value = k.id; opt.textContent = lbl;
+    if (k.id === cur) opt.selected = true;
+    sel.appendChild(opt);
+  });
+}
+
+function loadGeishuList() {
+  renderGeishuList();
+}
+
+function renderGeishuList() {
+  const koenId = document.getElementById('geishu-koen-select').value;
+  const el = document.getElementById('geishu-list');
+  if (!koenId) { el.innerHTML = ''; return; }
+
+  const replies = allReplies.filter(r => r.koenId === koenId && r.status !== 'ng');
+  if (!replies.length) {
+    el.innerHTML = '<div class="card"><div style="text-align:center;padding:16px;font-size:0.82rem;color:var(--ink2)">この公演の回答がまだありません</div></div>';
+    return;
+  }
+
+  const html = `<div class="card">
+    <div class="card-head">出演予定者の芸種を確認・設定</div>
+    ${replies.map(r => `
+    <div class="geishu-row">
+      <div>
+        <div class="geishu-name">${r.name}</div>
+        <div class="geishu-status">${statusLabel(r.status)}${r.memo?' 「'+r.memo+'」':''}</div>
+      </div>
+      <select class="f-select" onchange="saveGeishu('${koenId}','${r.name}',this.value)">
+        <option value="">（未設定）</option>
+        <option value="講談"  ${r.geishu==='講談' ?'selected':''}>講談</option>
+        <option value="落語"  ${r.geishu==='落語' ?'selected':''}>落語</option>
+        <option value="浪曲"  ${r.geishu==='浪曲' ?'selected':''}>浪曲</option>
+        <option value="その他"${r.geishu==='その他'?'selected':''}>その他</option>
+      </select>
+    </div>`).join('')}
+  </div>`;
+  el.innerHTML = html;
+}
+
+function saveGeishu(koenId, name, geishu) {
+  call('updateGeishu', { koenId, name, geishu }, function(res) {
+    if (res.ok) {
+      const idx = allReplies.findIndex(r => r.koenId===koenId && r.name===name);
+      if (idx >= 0) allReplies[idx].geishu = geishu;
+      toast(name + ' の芸種を「' + geishu + '」に設定しました');
+    }
+  });
+}
+
+// ------------------------------------------------------------
+//  番組提案
+// ------------------------------------------------------------
+function renderProposeKoenChecks() {
+  const el = document.getElementById('propose-koen-checks');
+  if (!allKoens.length) {
+    el.innerHTML = '<div style="font-size:0.8rem;color:var(--ink2)">公演日を登録してください</div>';
+    return;
+  }
+  el.innerHTML = allKoens.map(k => {
+    const d = new Date(k.date + 'T00:00:00');
+    const lbl = (d.getMonth()+1) + '/' + d.getDate() + '(' + k.youbi + ') ' + k.name;
+    return `<label class="mcheck">
+      <input type="checkbox" value="${k.id}" checked> ${lbl}
+    </label>`;
+  }).join('');
+}
+
+function runGenerate() {
+  const checked = Array.from(document.querySelectorAll('#propose-koen-checks input:checked'));
+  if (!checked.length) { toast('対象の公演を選択してください'); return; }
+  const koenIds = checked.map(cb => cb.value);
+
+  const params = {
+    koenIds,
+    countMode:  getOpt('og-count'),
+    geishuMode: getOpt('og-geishu'),
+    minP:       document.getElementById('min-p').value,
+    maxP:       document.getElementById('max-p').value,
+    nakairi:    getOpt('og-nakairi'),
+  };
+
+  toast('番組を作成中…');
+  call('generateBangumi', params, function(res) {
+    if (res.ok) {
+      proposals = res.proposals;
+      toast('番組ができました ✦');
+      switchAdminTab('bangumi');
+    }
+  });
+}
+
+function getOpt(id) {
+  const b = document.querySelector('#' + id + ' .opt-btn.on');
+  return b ? b.dataset.v : null;
+}
+
+// ------------------------------------------------------------
+//  番組表描画
+// ------------------------------------------------------------
+function renderBangumi() {
+  const nakairi = getOpt('og-nakairi') || 'middle';
+  if (!proposals || !proposals.length) return;
+
+  const gpCls = g => g==='講談'?'kodan': g==='落語'?'rakugo': g==='浪曲'?'rokyoku':'other';
+
+  const html = proposals.map(function({koen, cast}) {
+    const d = new Date(koen.date + 'T00:00:00');
+    const lbl = d.getFullYear() + '年' + (d.getMonth()+1) + '月' + d.getDate() + '日（' + koen.youbi + '）';
+    let rows = '';
+    if (!cast.length) {
+      rows = '<div style="padding:12px;text-align:center;font-size:0.8rem;color:var(--ink2)">出演可能者がいません</div>';
+    } else {
+      const ni = Math.floor(cast.length / 2);
+      cast.forEach(function(p, i) {
+        if (nakairi === 'middle' && i === ni) {
+          rows += '<div class="prog-nakairi">〜 仲 入 り 〜</div>';
+        }
+        const role = i === cast.length - 1 ? 'トリ' : i === 0 ? '前座' : '中堅';
+        rows += `<div class="prog-row">
+          <div class="prog-num">${i+1}</div>
+          <div>
+            <div class="prog-name">${p.name}</div>
+            <div class="prog-role">
+              <span class="gpill gp-${gpCls(p.geishu||'その他')}">${p.geishu||'未設定'}</span>
+              　${role}
+            </div>
+          </div>
+          <input class="prog-neta" placeholder="演目（任意）">
+        </div>`;
+      });
+    }
+    return `<div class="prog-block">
+      <div class="prog-head">
+        <div class="prog-head-title">${koen.name}</div>
+        <div class="prog-head-date">${lbl}${koen.time?' '+koen.time:''}</div>
+      </div>
+      ${rows}
+    </div>`;
+  }).join('');
+
+  document.getElementById('bangumi-output').innerHTML = html;
+  document.getElementById('bangumi-actions').style.display = 'block';
+}
+
+// ------------------------------------------------------------
+//  トースト
+// ------------------------------------------------------------
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2400);
+}
+</script>

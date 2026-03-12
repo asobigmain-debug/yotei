@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#3d5c36">
+<title>座組帳</title>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;600;700;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<?!= include('Stylesheet'); ?>
+</head>
+<body>
+
+<!-- ヘッダー -->
+<header id="app-header">
+  <div class="h-inner">
+    <div class="h-title">座組帳</div>
+    <div class="h-mode-btns">
+      <button class="mode-btn active" id="btn-reply"  onclick="setMode('reply')">出欠回答</button>
+      <button class="mode-btn"        id="btn-admin"  onclick="setMode('admin')">管理・番組</button>
+    </div>
+  </div>
+</header>
+
+<!-- ローディング -->
+<div id="loading-screen">
+  <div class="loading-inner">
+    <div class="loading-logo">座組帳</div>
+    <div class="loading-dot">読み込み中…</div>
+  </div>
+</div>
+
+<!-- ===== 出欠回答モード ===== -->
+<div id="mode-reply" class="mode-screen">
+  <main class="main">
+
+    <!-- 名前入力 -->
+    <div class="name-bar card">
+      <label class="f-label">あなたのお名前（芸名）</label>
+      <div class="f-row">
+        <input class="f-input" id="reply-name" type="text" placeholder="例：山田　花子" autocomplete="name">
+        <button class="btn btn-moss" onclick="loadReplies()">確認</button>
+      </div>
+      <div id="name-hint" class="hint-text"></div>
+    </div>
+
+    <!-- 公演一覧 -->
+    <div id="reply-koen-list">
+      <div class="empty-state">
+        <div class="empty-icon">📋</div>
+        <p>お名前を入力して「確認」を押してください</p>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<!-- ===== 管理・番組モード ===== -->
+<div id="mode-admin" class="mode-screen hidden">
+  <div class="admin-tabs">
+    <button class="a-tab active" onclick="switchAdminTab('schedule')">日程管理</button>
+    <button class="a-tab"        onclick="switchAdminTab('geishu')">芸種設定</button>
+    <button class="a-tab"        onclick="switchAdminTab('propose')">番組提案</button>
+    <button class="a-tab"        onclick="switchAdminTab('bangumi')">番組表</button>
+  </div>
+
+  <main class="main">
+
+    <!-- 日程管理 -->
+    <div id="atab-schedule" class="atab active">
+      <div class="guide-banner">
+        公演日を登録します。「曜日で一括登録」が便利です。
+      </div>
+
+      <!-- 曜日一括登録 -->
+      <div class="card">
+        <div class="card-head">曜日で一括登録</div>
+        <div class="f-row">
+          <div class="f-group" style="flex:1">
+            <label class="f-label">年</label>
+            <select class="f-select" id="bulk-year"></select>
+          </div>
+          <div class="f-group" style="flex:2">
+            <label class="f-label">月（複数選択可）</label>
+            <div class="month-checks" id="bulk-months">
+              <label class="mcheck"><input type="checkbox" value="1">1月</label>
+              <label class="mcheck"><input type="checkbox" value="2">2月</label>
+              <label class="mcheck"><input type="checkbox" value="3">3月</label>
+              <label class="mcheck"><input type="checkbox" value="4">4月</label>
+              <label class="mcheck"><input type="checkbox" value="5">5月</label>
+              <label class="mcheck"><input type="checkbox" value="6">6月</label>
+              <label class="mcheck"><input type="checkbox" value="7">7月</label>
+              <label class="mcheck"><input type="checkbox" value="8">8月</label>
+              <label class="mcheck"><input type="checkbox" value="9">9月</label>
+              <label class="mcheck"><input type="checkbox" value="10">10月</label>
+              <label class="mcheck"><input type="checkbox" value="11">11月</label>
+              <label class="mcheck"><input type="checkbox" value="12">12月</label>
+            </div>
+          </div>
+        </div>
+        <div class="f-row">
+          <div class="f-group">
+            <label class="f-label">曜日</label>
+            <select class="f-select" id="bulk-dow">
+              <option value="0">日曜日</option>
+              <option value="1">月曜日</option>
+              <option value="2">火曜日</option>
+              <option value="3" selected>水曜日</option>
+              <option value="4">木曜日</option>
+              <option value="5">金曜日</option>
+              <option value="6">土曜日</option>
+            </select>
+          </div>
+          <div class="f-group" style="flex:2">
+            <label class="f-label">公演名</label>
+            <input class="f-input" id="bulk-name" placeholder="例：定例会" value="定例会">
+          </div>
+        </div>
+        <div class="f-row">
+          <div class="f-group">
+            <label class="f-label">開演時間（任意）</label>
+            <input class="f-input" id="bulk-time" type="time" placeholder="14:00">
+          </div>
+          <div class="f-group" style="flex:2">
+            <label class="f-label">会場（任意）</label>
+            <input class="f-input" id="bulk-venue" placeholder="例：○○ホール">
+          </div>
+        </div>
+        <button class="btn btn-moss btn-full" onclick="bulkAddKoens()">一括登録する</button>
+      </div>
+
+      <!-- 1件ずつ登録 -->
+      <div class="card">
+        <div class="card-head">１件ずつ登録</div>
+        <div class="f-row">
+          <div class="f-group">
+            <label class="f-label">日付</label>
+            <input class="f-input" id="single-date" type="date">
+          </div>
+          <div class="f-group" style="flex:2">
+            <label class="f-label">公演名</label>
+            <input class="f-input" id="single-name" placeholder="例：特別公演">
+          </div>
+        </div>
+        <div class="f-row">
+          <div class="f-group">
+            <label class="f-label">開演時間（任意）</label>
+            <input class="f-input" id="single-time" type="time">
+          </div>
+          <div class="f-group" style="flex:2">
+            <label class="f-label">会場（任意）</label>
+            <input class="f-input" id="single-venue" placeholder="">
+          </div>
+        </div>
+        <button class="btn btn-outline btn-full" onclick="addSingleKoen()">追加する</button>
+      </div>
+
+      <!-- 登録済み日程一覧 -->
+      <div class="card">
+        <div class="card-head">登録済みの公演日程</div>
+        <div id="koen-list-admin"></div>
+      </div>
+    </div>
+
+    <!-- 芸種設定 -->
+    <div id="atab-geishu" class="atab hidden">
+      <div class="guide-banner">
+        出欠が揃った後、各出演者の芸種を確認・設定します。
+      </div>
+      <div class="card">
+        <div class="card-head">公演を選ぶ</div>
+        <select class="f-select" id="geishu-koen-select" onchange="loadGeishuList()">
+          <option value="">公演を選択してください</option>
+        </select>
+      </div>
+      <div id="geishu-list"></div>
+    </div>
+
+    <!-- 番組提案 -->
+    <div id="atab-propose" class="atab hidden">
+      <div class="guide-banner">
+        条件を選んで「番組を作る」を押すだけです。
+      </div>
+      <div class="card">
+        <div class="card-head">対象公演を選ぶ</div>
+        <div id="propose-koen-checks" class="month-checks"></div>
+      </div>
+      <div class="card">
+        <div class="card-head">条件設定</div>
+
+        <div class="opt-label">出演回数の割り振り</div>
+        <div class="opt-group" id="og-count">
+          <button class="opt-btn on" data-v="equal">均等に割り振る</button>
+          <button class="opt-btn"    data-v="free">回数は問わない</button>
+        </div>
+
+        <div class="opt-label">芸種のバランス</div>
+        <div class="opt-group" id="og-geishu">
+          <button class="opt-btn on" data-v="equal">均等に入れる</button>
+          <button class="opt-btn"    data-v="kodan">講談を多めに</button>
+          <button class="opt-btn"    data-v="free">バランス不問</button>
+        </div>
+
+        <div class="opt-label">１公演の出演人数</div>
+        <div class="f-row">
+          <div class="f-group">
+            <label class="f-label">最小</label>
+            <input class="f-input" id="min-p" type="number" value="3" min="1" max="10">
+          </div>
+          <div style="padding-top:22px;color:var(--ink2)">〜</div>
+          <div class="f-group">
+            <label class="f-label">最大</label>
+            <input class="f-input" id="max-p" type="number" value="5" min="1" max="10">
+          </div>
+        </div>
+
+        <div class="opt-label">仲入り</div>
+        <div class="opt-group" id="og-nakairi">
+          <button class="opt-btn on" data-v="middle">中間に入れる</button>
+          <button class="opt-btn"    data-v="none">なし</button>
+        </div>
+
+        <button class="btn btn-gold btn-full" onclick="runGenerate()" style="margin-top:8px">
+          ✦　番組を作る
+        </button>
+      </div>
+    </div>
+
+    <!-- 番組表 -->
+    <div id="atab-bangumi" class="atab hidden">
+      <div id="bangumi-output">
+        <div class="empty-state">
+          <div class="empty-icon">📋</div>
+          <p>「番組提案」タブで番組を作ると<br>ここに表示されます</p>
+        </div>
+      </div>
+      <div id="bangumi-actions" style="display:none">
+        <div style="display:flex;gap:8px;margin-top:4px">
+          <button class="btn btn-outline" onclick="switchAdminTab('propose')" style="flex:1">← 作り直す</button>
+          <button class="btn btn-moss" onclick="window.print()" style="flex:1">印　刷</button>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<?!= include('JavaScript'); ?>
+</body>
+</html>
